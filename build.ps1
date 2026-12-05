@@ -1,1 +1,1 @@
-clang++ *.cpp -o aoc.exe
+clang++ -g -O0 *.cpp -o aoc.exe

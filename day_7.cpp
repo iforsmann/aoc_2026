@@ -1,11 +1,16 @@
 #include "day_7.hpp"
 #include <iostream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <unordered_map>
 #include <fstream>
 #include <vector>
 #include <variant>
+#include <Eigen/Core>
+#include <Eigen/Dense>
+#include <complex>
+
 using namespace std;
 
 namespace day_7 {
@@ -318,30 +323,141 @@ void print(string key, Relative r) {
 	cout << '\t' << key << " is " << r.dx << "," << r.dy << " from " << r.ref << endl;
 }
 
+int index_of(vector<string> keys, string s) {
+    for(int i = 0; i < keys.size(); i++) {
+        if(keys[i] == s) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void visit_row(string key, At a, vector<vector<complex<double>>>& cfs, vector<complex<double>>& b, vector<string>& i_keys) {
+    complex<double> d(a.x, a.y);
+    vector<complex<double>> v = {};
+    v.resize(i_keys.size());
+    int i_key = index_of(i_keys, key);
+    v[i_key] = complex(1, 0);
+    b.push_back(d);
+    cfs.push_back(v);
+}
+
+void visit_row(string key, Between be, vector<vector<complex<double>>>& cfs, vector<complex<double>>& b, vector<string>& i_keys) {
+    // a = (b + c) / 2
+    // 2a = b + c
+    // 2a - b - c = 0
+    int i_key = index_of(i_keys, key);
+    int i_first = index_of(i_keys, be.first);
+    int i_second = index_of(i_keys, be.second);
+
+    vector<complex<double>> v = {};
+    v.resize(i_keys.size());
+    v[i_key] = complex<double>(2, 0);
+    v[i_first] = complex<double>(-1, 0);
+    v[i_second] = complex<double>(-1, 0);
+    b.push_back(complex<double>(0, 0));
+    cfs.push_back(v);
+}
+
+void visit_row(string key, Relative r, vector<vector<complex<double>>>& cfs, vector<complex<double>>& b, vector<string>& i_keys) {
+    // a = b + x
+    // a - b = x
+    int i_key = index_of(i_keys, key);
+    int i_other = index_of(i_keys, r.ref);
+
+    vector<complex<double>> v = {};
+    v.resize(i_keys.size());
+    v[i_key] = complex<double>(1, 0);
+    v[i_other] = complex<double>(-1, 0);
+    b.push_back(complex<double>(r.dx, r.dy));
+    cfs.push_back(v);
+}
+
+void visit_key_set(At a, set<string>& s) {
+    return;
+}
+
+void visit_key_set(Between b, set<string>& s) {
+    s.insert(b.first);
+    s.insert(b.second);
+}
+
+void visit_key_set(Relative r, set<string>& s) {
+    s.insert(r.ref);
+}
+
 void day_7_2() {
 	//Map map = parse_input();
 	Map2 map = parse_input_2();
 	int size = map.size();
 	Point res = {.x = 0, .y = 0, .valid = false};
+    // fill with all referenced keys, not just those defined as the subject of instructions
+    vector<string> key_indices  = {};
+    set<string> key_set = {};
+    for (auto& p : map) {
+        key_set.insert(p.first);
+        for(Location& l : p.second) {
+            visit([&](auto& arg){
+                visit_key_set(arg, key_set);
+            }, l);
+        }
+    }
+    for(string s : key_set) {
+        key_indices.push_back(s);
+    }
 
-	/*
-	auto &v = map.at("X");
-	for (auto &loc : v) {
-		Point p = visit([&](auto &arg) {
-			return search(map, arg);
-		}, loc);
-		if (p.valid) {
-			res = p;
-			break;
-		}
-	}
+    int i_X = 0;
+    for(int i = 0; i < key_indices.size(); i++) {
+        if (key_indices[i] == "X") {
+            i_X = i;
+            break;
+        }
+    }
 
-	if (res.valid) {
-		cout << endl << res.x << "," << res.y << endl;
-		return;
-	}
-	cout << "failed to find valid X" << endl;
-	*/
+    // solve system of equations Ax = b
+    // A = sparse coefficient matrix
+    //      rows represent instructions
+    // x = values of each key which satisfy the equation
+    // b = result vector.  rows of b depend on each instruction
+    // for each instruction, add a row to A and b depending on instruction type
+    // solve the system
+    // extract value of "X" from the solution vector x
+
+    vector<vector<complex<double>>> working_cfs = {};
+    vector<complex<double>> working_b = {};
+
+    // collect
+    for (auto& p : map) {
+        for(Location& l : p.second) {
+            // each instruction, p.first is the key
+            visit([&](auto& arg){
+                visit_row(p.first, arg, working_cfs, working_b, key_indices);
+            }, l);
+        }
+    }
+
+    Eigen::MatrixXcd coefficients(working_cfs.size(), key_indices.size());
+    Eigen::VectorXcd b(working_cfs.size());
+
+    // fill eigen vars with data
+    for(int i = 0; i < working_cfs.size(); i++) {
+        coefficients.row(i) = Eigen::VectorXcd::Map(working_cfs[i].data(), key_indices.size());
+        b[i] = working_b[i];
+    }
+
+    //Eigen::VectorXcd solution = coefficients.colPivHouseholderQr().solve(b);
+    auto qr = coefficients.colPivHouseholderQr();
+    Eigen::VectorXcd solution = qr.solve(b);
+
+    cout << "rank: " << qr.rank() << "/" << coefficients.cols() << '\n';
+    cout << "residual: " << (coefficients * solution - b).norm() << '\n';
+
+    cout << "index of X: " << i_X << endl;
+    cout << "size of b: " << b.size() << endl;
+    cout << "(" << solution[i_X].real() << "," << solution[i_X].imag() << ")" << endl;
+
+
+    /*
 	for(auto &pair : map) {
 		if (pair.second.size() > 1) {
 			cout << pair.first << endl;
@@ -352,6 +468,7 @@ void day_7_2() {
 			}
 		}
 	}
+    */
 }
 
 }

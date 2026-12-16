@@ -1,1 +1,1 @@
-clang++ -g -O0 *.cpp -o aoc.exe
+clang++ -std=c++20 -g -O0 *.cpp -o aoc.exe
